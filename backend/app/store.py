@@ -12,23 +12,36 @@ from app.seed import SEED_ROWS
 
 class Store:
     def __init__(self):
-        self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # 路径在每次连接时惰性读取环境变量，便于测试用独立数据库隔离，
+        # 也与投递队列的 DISPATCH_DB 行为保持一致。
         self.active = ContextVar("workbench_transaction", default=None)
-        with closing(self.connect()) as db, db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
-            )
-            db.executemany(
-                "INSERT OR IGNORE INTO modules VALUES (?,?)",
-                [
-                    (name, json.dumps(rows, ensure_ascii=False))
-                    for name, rows in SEED_ROWS.items()
-                ],
-            )
+        self._initialized: set[str] = set()
+
+    @property
+    def path(self) -> Path:
+        return Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
 
     def connect(self):
-        return sqlite3.connect(self.path, timeout=10)
+        path = self.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=10)
+        key = str(path)
+        if key not in self._initialized:
+            # 进程内每个物理路径只播种一次；不同测试用不同临时库互不影响。
+            with closing(sqlite3.connect(path, timeout=10)) as db, db:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS modules "
+                    "(name TEXT PRIMARY KEY, records TEXT NOT NULL)"
+                )
+                db.executemany(
+                    "INSERT OR IGNORE INTO modules VALUES (?,?)",
+                    [
+                        (name, json.dumps(rows, ensure_ascii=False))
+                        for name, rows in SEED_ROWS.items()
+                    ],
+                )
+            self._initialized.add(key)
+        return conn
 
     @contextmanager
     def edit(self, module):

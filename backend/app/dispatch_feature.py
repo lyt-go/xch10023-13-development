@@ -13,6 +13,23 @@ from pydantic import BaseModel, Field
 router = APIRouter(prefix="/api/dispatch", tags=["投递"])
 
 
+# 预置一次性中断的业务编号；enqueue 命中后摘除并抛出 DispatchInterrupt。
+_pending_faults: set[str] = set()
+
+
+class DispatchInterrupt(RuntimeError):
+    """模拟入队接口中断：故障只触发一次，重试同一编号时可以继续办理。"""
+
+
+def arm_interrupt(reference: str) -> None:
+    """给指定业务编号预埋一次入队中断，供分段重放的中断续办演练使用。"""
+    _pending_faults.add(reference)
+
+
+def pending_interrupts() -> set[str]:
+    return set(_pending_faults)
+
+
 class Delivery(BaseModel):
     reference: str = Field(min_length=1, max_length=100, pattern=r"\S")
     message: str = Field(min_length=1, max_length=2000, pattern=r"\S")
@@ -60,9 +77,33 @@ def public(row):
     )
 
 
+def find_delivery(reference: str):
+    """按业务编号读取投递记录，供分段重放核对原投递状态；不存在时返回 None。"""
+    with database() as conn:
+        row = conn.execute(
+            "SELECT * FROM deliveries WHERE reference=?", (reference,)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def delivery_state(row) -> str:
+    if row["done"]:
+        return "已完成"
+    if (row["expires"] or 0) > time.time():
+        return "执行中"
+    return "待领取"
+
+
 @router.post("/jobs")
 def enqueue(item: Delivery):
+    # 模拟入队接口在处理该编号时发生一次中断：记录尚未写入，调用方可以安全重试。
+    if item.reference in _pending_faults:
+        _pending_faults.discard(item.reference)
+        raise DispatchInterrupt(f"入队接口中断，业务编号 {item.reference} 未入队")
     with database() as conn:
+        before = conn.execute(
+            "SELECT COUNT(*) AS n FROM deliveries WHERE reference=?", (item.reference,)
+        ).fetchone()["n"]
         conn.execute(
             "INSERT INTO deliveries(reference,message) VALUES (?,?) ON CONFLICT(reference) DO NOTHING",
             (item.reference, item.message),
@@ -72,7 +113,9 @@ def enqueue(item: Delivery):
         ).fetchone()
         if row["message"] != item.message:
             raise HTTPException(409, "该业务编号已用于另一条消息")
-        return public(row)
+        result = public(row)
+        result["created"] = before == 0
+        return result
 
 
 @router.get("/jobs")

@@ -367,6 +367,7 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
   '负责人': '重放申请样例3',
   '生效版本': '重放申请样例3',
   '附注': '重放申请样例3'}],
+    "replay_receipt": [],
     "cursor": [{'id': 1,
   'status': '草稿',
   'pending': True,

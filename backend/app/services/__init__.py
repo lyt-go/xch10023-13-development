@@ -13,6 +13,7 @@ from app.services.receipt import ReceiptService
 from app.services.retry import RetryService
 from app.services.quarantine import QuarantineService
 from app.services.replay import ReplayService
+from app.services.replay_receipt import ReplayReceiptService
 from app.services.cursor import CursorService
 from app.services.window import WindowService
 from app.services.batch import BatchService
@@ -33,6 +34,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "retry": RetryService(),
     "quarantine": QuarantineService(),
     "replay": ReplayService(),
+    "replay_receipt": ReplayReceiptService(),
     "cursor": CursorService(),
     "window": WindowService(),
     "batch": BatchService(),

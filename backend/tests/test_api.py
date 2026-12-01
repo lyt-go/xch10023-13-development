@@ -24,7 +24,13 @@ class DispatchTests(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(
-            patch.dict(os.environ, {"DISPATCH_DB": str(Path(temp) / "deliveries.db")})
+            patch.dict(
+                os.environ,
+                {
+                    "DISPATCH_DB": str(Path(temp) / "deliveries.db"),
+                    "WORKBENCH_DB": str(Path(temp) / "workbench.sqlite3"),
+                },
+            )
         )
 
     def test_acknowledgement_and_replay(self):
@@ -44,6 +50,10 @@ class DispatchTests(unittest.TestCase):
             with self.subTest(key=key):
                 schema = model.model_json_schema()
                 values = {field: "记录" for field in schema["required"]}
+                if key == "replay":
+                    # 重放的起止序号或分段至少要给一组有效区间。
+                    values["起始序号"] = "1"
+                    values["截止序号"] = "2"
                 self.assertEqual(
                     model(**values).model_dump(by_alias=True, exclude_none=True), values
                 )

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Intake(BaseModel):
@@ -325,15 +325,21 @@ class QuarantineInput(Intake):
     )
 
 
+class SegmentInput(Intake):
+    '分段重放申请中的一段连续序号区间。'
+    start: int = Field(alias='起始序号')
+    end: int = Field(alias='截止序号')
+
+
 class ReplayInput(Intake):
-    '重放申请由负责人核对起始序号与截止序号后，执行核准重放。'
-    field_1: str = Field(
+    '重放申请由负责人核对起始序号与截止序号后，执行核准重放；可一次提交多段区间。'
+    field_1: str | None = Field(
         alias='起始序号',
-        min_length=1,
+        default=None,
     )
-    field_2: str = Field(
+    field_2: str | None = Field(
         alias='截止序号',
-        min_length=1,
+        default=None,
     )
     field_3: str = Field(
         alias='重放原因',
@@ -355,6 +361,18 @@ class ReplayInput(Intake):
         alias='附注',
         default=None,
     )
+    segments: list[SegmentInput] | None = Field(
+        alias='分段',
+        default=None,
+    )
+
+    @model_validator(mode='after')
+    def _require_range_or_segments(self):
+        has_range = bool(self.field_1 and self.field_2)
+        has_segments = bool(self.segments)
+        if not has_range and not has_segments:
+            raise ValueError('必须提供起止序号，或在「分段」中给出至少一段区间')
+        return self
 
 
 class CursorInput(Intake):
